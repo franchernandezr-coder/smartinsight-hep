@@ -1,7 +1,7 @@
 """SmartInsight · Portal de gestión de personas del Hospital Dr. Eduardo Pereira Ramírez.
 
 Inicio local: python -m streamlit run app.py
-Tras validar el usuario o RUT y la contraseña, el portal muestra el código de demostración.
+Tras validar el RUT y la contraseña, el portal muestra el código de demostración.
 """
 
 import calendar
@@ -2417,8 +2417,8 @@ def normativa():
 
 
 def cobertura(f):
-    st.subheader("Cobertura de la unidad")
-    cuando = st.date_input("Día de la cobertura", value=hoy(), format="DD/MM/YYYY", key="cob_fecha")
+    st.subheader("Cobertura de turnos")
+    cuando = st.date_input("Fecha de los turnos", value=hoy(), format="DD/MM/YYYY", key="cob_fecha")
     personas, planes, ausencias, _, _ = datos_calendario(f, cuando, cuando)
     n_turnos = n_disponibles = 0
     huecos = []
@@ -2437,20 +2437,20 @@ def cobertura(f):
                         "Funcionario": p["nombre"],
                         "Rol": p["rol"],
                         "Unidad": p["unidad"],
-                        "Ausencia": estado,
-                        "Jornada a cubrir": numero(fraccion),
+                        "Motivo de la ausencia": estado,
+                        "Tiempo por cubrir": "Medio turno" if fraccion == 0.5 else "Turno completo",
                     }
                 )
     cols = st.columns(3)
-    tarjeta(cols[0], "Jornadas planificadas", numero(n_turnos), corta(cuando))
-    tarjeta(cols[1], "Jornadas disponibles", numero(n_disponibles), "Según turnos y ausencias registradas")
-    tarjeta(cols[2], "Jornadas por cubrir", numero(n_turnos - n_disponibles), "Sobre las jornadas planificadas")
+    tarjeta(cols[0], "Turnos programados", numero(n_turnos), corta(cuando))
+    tarjeta(cols[1], "Con personal disponible", numero(n_disponibles), "Según las ausencias registradas")
+    tarjeta(cols[2], "Necesitan reemplazo", numero(n_turnos - n_disponibles), "0,5 equivale a medio turno")
     if huecos:
         tabla(huecos)
     elif not n_turnos:
-        st.caption("Sin turnos planificados para la fecha seleccionada.")
-    st.markdown("### Calendario consolidado de cinco días")
-    st.caption(f"Desde {corta(cuando)} · Actualizado a las {ahora():%H:%M} de Chile")
+        st.caption("No hay turnos programados para esta fecha.")
+    st.markdown("### Turnos y ausencias del equipo")
+    st.caption(f"Del {corta(cuando)} al {corta(cuando + timedelta(days=4))}")
     tabla(matriz_turnos(f, cuando, 5))
 
 
@@ -2990,14 +2990,23 @@ def calendario_acceso(dia):
         "<h2>Gestión de<br><em>personas.</em></h2>"
         "<p>Consulta tus licencias, solicita permisos y revisa la cobertura de los turnos del hospital.</p></div>"
         '<div class="si-semana-portada"><div><strong>Semana actual</strong>'
-        f"<span>{texto(periodo(dia))}</span></div><ol>{''.join(celdas)}</ol>"
-        f"<p>Hoy · {texto(fecha_larga(dia))}</p></div></section>"
+        f"<span>{texto(periodo(dia))}</span></div><ol>{''.join(celdas)}</ol></div></section>"
     )
 
 
 def completar_acceso_demo(rut_valor, clave_valor):
     st.session_state["si_login_rut_input"] = rut_valor
     st.session_state["si_login_pass_input"] = clave_valor
+
+
+def rol_por_rut(entrada, accesos):
+    ingresado = entrada.strip().lower()
+    for rol, registrado in RUTS_DEMO.items():
+        rut = registrado.lower()
+        formatos = (rut, rut.replace(".", ""), rut.replace("-", ""), normal_rut(rut))
+        if rol in accesos and ingresado in formatos:
+            return rol
+    return None
 
 
 def acceso(accesos):
@@ -3022,18 +3031,14 @@ def acceso(accesos):
             if reto is None:
                 html('<p class="si-sobre" style="margin-bottom:.25rem!important;">ACCESO A LA PLATAFORMA</p>')
                 html('<h1 class="si-titulo-acceso">Entra a SmartInsight</h1>')
-                st.caption("Accede a tu jornada de trabajo en el Hospital Dr. Eduardo Pereira Ramírez.")
-                html(
-                    '<p class="si-login-hint">Ingresa el usuario o RUT de la cuenta. '
-                    "El sistema identificará automáticamente el perfil.</p>"
-                )
+                st.caption("Ingresa tu RUT y contraseña para acceder a tu perfil.")
                 mensaje = st.session_state.pop("si_aviso_acceso", None)
                 if mensaje:
                     st.warning(mensaje)
 
-                usuario_input = st.text_input(
-                    "Usuario / RUT",
-                    placeholder="Ej. 16.482.910-4 o marco.munoz",
+                rut_ingresado = st.text_input(
+                    "RUT",
+                    placeholder="Ej. 16.482.910-4",
                     key="si_login_rut_input",
                 )
                 clave = st.text_input(
@@ -3045,68 +3050,35 @@ def acceso(accesos):
                 )
 
                 if st.button("Continuar →", type="primary", width="stretch"):
-                    entrada_limpia = usuario_input.strip()
-                    if not entrada_limpia:
-                        st.error("Ingresa un usuario o RUT válido para continuar.")
+                    if not rut_ingresado.strip():
+                        st.error("Ingresa tu RUT.")
                     elif not clave:
-                        st.error("Ingresa tu contraseña para continuar a la verificación de identidad.")
+                        st.error("Ingresa tu contraseña.")
                     else:
-                        mapa_ruts = {
-                            normal_rut(v): (k, accesos[k]) for k, v in RUTS_DEMO.items() if k in accesos
-                        }
-                        mapa_usuarios = {v.lower(): (k, v) for k, v in accesos.items()}
-                        parte_principal = entrada_limpia.split("·")[0].strip()
-
-                        if normal_rut(parte_principal) in mapa_ruts:
-                            rol_detectado, usr_objetivo = mapa_ruts[normal_rut(parte_principal)]
-                        elif parte_principal.lower() in mapa_usuarios:
-                            rol_detectado, usr_objetivo = mapa_usuarios[parte_principal.lower()]
-                        else:
-                            rol_detectado, usr_objetivo = "", parte_principal
-
-                        if parte_principal.lower() == "recursos.humanos" and "rrhh" in accesos:
-                            rol_detectado, usr_objetivo = "rrhh", accesos["rrhh"]
+                        rol = rol_por_rut(rut_ingresado, accesos)
                         try:
-                            if rol_detectado and autenticar(usr_objetivo, clave):
-                                st.session_state["si_verificacion_demo"] = nueva_verificacion_demo(
-                                    usr_objetivo, rol_detectado
-                                )
+                            if rol is not None and autenticar(accesos[rol], clave):
+                                st.session_state["si_verificacion_demo"] = nueva_verificacion_demo(accesos[rol], rol)
                                 st.rerun()
                             else:
-                                st.error("Revisa el usuario o RUT y la contraseña.")
+                                st.error("Revisa el RUT y la contraseña.")
                         except (ValueError, OSError, sqlite3.Error) as exc:
                             st.error(str(exc))
 
                 with st.expander("Accesos de prueba", expanded=True):
-                    st.caption(
-                        "Selecciona un perfil para completar el acceso. Solo para pruebas con datos ficticios."
-                    )
-                    perfiles_demo = [
-                        (
-                            r_code,
-                            ROLES_ACCESO[r_code],
-                            "recursos.humanos" if r_code == "rrhh" else accesos[r_code],
-                            RUTS_DEMO[r_code],
-                        )
-                        for r_code in ("funcionario", "jefe", "rrhh")
-                        if r_code in accesos
-                    ]
-                    for idx_fila in range(0, len(perfiles_demo), 2):
-                        cols_cards = st.columns(2)
-                        for idx_col, (r_code, r_tit, r_usr, r_rut) in enumerate(
-                            perfiles_demo[idx_fila : idx_fila + 2]
-                        ):
-                            with cols_cards[idx_col]:
-                                etiqueta_card = (
-                                    f"**{r_tit}**  \nRUT: {r_rut} ({r_usr})  \nContraseña: {CLAVE_DEMO}"
-                                )
-                                st.button(
-                                    etiqueta_card,
-                                    key=f"btn_demo_{r_code}",
-                                    width="stretch",
-                                    on_click=completar_acceso_demo,
-                                    args=(r_rut, CLAVE_DEMO),
-                                )
+                    st.caption("Elige un perfil para completar el RUT y la contraseña de prueba.")
+                    roles = [rol for rol in RUTS_DEMO if rol in accesos]
+                    for inicio in range(0, len(roles), 2):
+                        columnas = st.columns(2)
+                        for columna, rol in zip(columnas, roles[inicio : inicio + 2]):
+                            rut = RUTS_DEMO[rol]
+                            columna.button(
+                                f"**{ROLES_ACCESO[rol]}**  \nRUT: {rut}  \nContraseña: {CLAVE_DEMO}",
+                                key=f"btn_demo_{rol}",
+                                width="stretch",
+                                on_click=completar_acceso_demo,
+                                args=(rut, CLAVE_DEMO),
+                            )
 
                 html(
                     '<p class="si-login-footer">Prototipo demostrativo · Los accesos muestran datos ficticios.</p>'
@@ -3156,43 +3128,43 @@ def pasos_guia_rol(rol):
         "funcionario": (
             (
                 "Solicita vacaciones y permisos",
-                "En Solicitudes puedes pedir vacaciones, días administrativos, permisos sin goce y aplazamientos. Verás el saldo y el máximo disponible antes de enviar.",
+                "Abre **Solicitudes**, elige **Nueva solicitud** y selecciona las fechas. Para vacaciones, revisa primero tu saldo.",
             ),
             (
                 "Consulta tus licencias médicas",
-                "En Mis licencias médicas revisa los días de reposo, el estado y el comprobante de las licencias ya emitidas y recibidas por Recursos Humanos.",
+                "En **Solicitudes**, abre **Mis licencias médicas** para ver los días de reposo y el estado de cada licencia.",
             ),
             (
-                "Revisa tu respuesta",
-                "En Mis avisos encontrarás las decisiones de tu expediente. En Calendario puedes exportar turnos y días aprobados como recordatorios personales.",
+                "Consulta la respuesta a tu solicitud",
+                "Abre **Mis avisos** en **Mi jornada** para leer la respuesta de jefatura o de Recursos Humanos.",
             ),
         ),
         "jefe": (
             (
-                "Consulta la cobertura",
-                "Revisa los turnos y las ausencias de tus unidades para organizar el servicio.",
+                "Revisa los turnos del día",
+                "En **Cobertura**, elige una fecha. La tabla muestra quién estará ausente y cuánto tiempo necesitas cubrir.",
             ),
             (
-                "Decide sobre el período",
-                "Recibirás un aviso al ingreso y otro cuando Recursos Humanos derive el expediente. En Solicitudes de la unidad puedes aprobar, rechazar un permiso o proponer otras fechas para vacaciones.",
+                "Resuelve permisos y vacaciones",
+                "Abre **Solicitudes de la unidad**. Para un permiso, elige aprobar o rechazar. Para vacaciones, aprueba las fechas o pide otras.",
             ),
             (
-                "Comunica tu decisión",
-                "Escribe una observación antes de guardar. El solicitante y Recursos Humanos reciben un aviso. Los antecedentes médicos quedan con su titular y Recursos Humanos.",
+                "Guarda tu decisión",
+                "Explica el motivo en **Observación de la gestión** y guarda. El funcionario y Recursos Humanos recibirán un aviso.",
             ),
         ),
         "rrhh": (
             (
-                "Revisa la bandeja",
-                "Busca por fecha, folio o estado. Comprueba saldos y deriva los permisos a la jefatura de la unidad.",
+                "Envía permisos y vacaciones a jefatura",
+                "En **Bandeja de solicitudes**, revisa los datos y elige **Validar y enviar a jefatura**.",
             ),
             (
-                "Registra una licencia ya emitida",
-                "Registra su recepción, los días de reposo y el comprobante. Identifica a la entidad destinataria y registra la resolución que comunica COMPIN o la Isapre.",
+                "Registra una licencia recibida",
+                "Registra las fechas de reposo y adjunta el comprobante. Cuando responda COMPIN o la Isapre, ingresa su decisión.",
             ),
             (
-                "Cierra y notifica",
-                "Deja constancia de la aprobación de jefatura con una referencia y observación. En Mis avisos puedes comprobar el estado de entrega del correo.",
+                "Cierra una solicitud aprobada por jefatura",
+                "Elige la opción **registrar cierre**. Indica el destinatario, la referencia y la observación antes de guardar.",
             ),
         ),
     }[rol]
@@ -3207,7 +3179,7 @@ def cambiar_paso_guia(paso):
     st.session_state["si_tour_paso"] = paso
 
 
-@st.dialog("Guía del perfil", on_dismiss=cerrar_ventana_guia)
+@st.dialog("Cómo usar tu perfil", on_dismiss=cerrar_ventana_guia)
 def ventana_guia(rol):
     pasos = pasos_guia_rol(rol)
     indice = st.session_state.get("si_tour_paso", 0)
@@ -3217,7 +3189,7 @@ def ventana_guia(rol):
     st.subheader(titulo)
     st.write(descripcion)
     salir, atras, avance = st.columns(3)
-    if salir.button("Salir", width="stretch"):
+    if salir.button("Cerrar guía", width="stretch"):
         cerrar_ventana_guia()
         st.rerun()
     atras.button("Atrás", disabled=indice == 0, on_click=cambiar_paso_guia, args=(indice - 1,), width="stretch")
@@ -3225,7 +3197,7 @@ def ventana_guia(rol):
         avance.button(
             "Siguiente", on_click=cambiar_paso_guia, args=(indice + 1,), type="primary", width="stretch"
         )
-    elif avance.button("Finalizar", type="primary", width="stretch"):
+    elif avance.button("Entendido", type="primary", width="stretch"):
         cerrar_ventana_guia()
         st.rerun()
 
@@ -3265,7 +3237,7 @@ def menu(f, seccion):
         html('<p class="si-menu-label">Mi espacio</p>')
         for pagina, etiqueta, icono in NAVEGACION[rol]:
             boton_destino(etiqueta, pagina, "si_nav_" + pagina, icono, principal=pagina == seccion)
-        if st.button("? Guía rápida", key="si_nav_guia", icon=":material/help:", width="stretch"):
+        if st.button("Guía rápida", key="si_nav_guia", icon=":material/help:", width="stretch"):
             st.session_state["si_tour_activo"] = True
             st.session_state["si_tour_paso"] = 0
             st.rerun()
@@ -3519,8 +3491,8 @@ def inicio(f):
         destacados = [s for s in lista if s["funcionario"] != f["nombre"] and opciones_gestion(rol, s)]
         indicadores(
             (
-                ("Jornadas planificadas", programadas, "Hoy en tus unidades"),
-                ("Jornadas por cubrir", numero(faltan), "Ausencias sobre turnos previstos"),
+                ("Turnos programados", programadas, "Hoy en tus unidades"),
+                ("Necesitan reemplazo", numero(faltan), "Turnos con ausencias registradas"),
                 ("Solicitudes por resolver", len(destacados), "Pendientes de jefatura"),
             )
         )
